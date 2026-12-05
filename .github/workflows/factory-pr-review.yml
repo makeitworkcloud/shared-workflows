@@ -15,3 +15,23 @@ jobs:
     steps:
       - name: Check OpenCode CLI
         run: NO_COLOR=1 opencode --version
+      - name: Verify OpenCode Basic auth
+        run: |
+          server='http://opencode.opencode.svc:4096'
+          if ! test -n "${OPENCODE_PASSWORD:-}"; then
+            echo 'OpenCode password is not available to the runner' >&2
+            exit 1
+          fi
+          if ! opencode api --server "$server" get /api/info >/dev/null 2>&1; then
+            echo 'Authenticated OpenCode CLI request failed' >&2
+            exit 1
+          fi
+          if response=$(env -u OPENCODE_PASSWORD -u OPENCODE_SERVER_PASSWORD \
+            opencode api --server "$server" get /api/info 2>&1 >/dev/null); then
+            echo 'OpenCode accepted a request without the runner password' >&2
+            exit 1
+          fi
+          case "$response" in
+            *'requires a password; set OPENCODE_PASSWORD'*) echo 'OpenCode Basic auth verified' ;;
+            *) echo 'Password-free control did not return the expected auth rejection' >&2; exit 1 ;;
+          esac

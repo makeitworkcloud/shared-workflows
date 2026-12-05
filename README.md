@@ -133,6 +133,13 @@ the workflows' Node 24 actions.
 
 See [images](https://github.com/makeitworkcloud/images) for container source and included tools.
 
+### Factory design review
+
+Non-draft PRs from this repository targeting `main` receive an advisory design
+review comment from `arc-code`. The comment names the reviewed base and head;
+`HOLD` means the reviewer could not produce a valid verdict. This pilot does
+not approve PRs, gate merges, or run on fork PRs.
+
 ## Repository Setup
 
 1. Grant `id-token: write` in the caller workflow so GitHub OIDC can authenticate the cloud provider.

@@ -7,7 +7,6 @@ permissions: {}
 
 jobs:
   runner-preflight:
-    if: github.ref == 'refs/heads/main'
     runs-on:
       group: arc-code
       labels: arc-code

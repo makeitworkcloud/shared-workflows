@@ -1,0 +1,17 @@
+name: Factory PR review
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  runner-preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on:
+      group: arc-code
+      labels: arc-code
+    timeout-minutes: 5
+    steps:
+      - name: Check OpenCode CLI
+        run: NO_COLOR=1 opencode --version

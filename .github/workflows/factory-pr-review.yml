@@ -117,7 +117,7 @@ jobs:
 
             if (!unchanged(await current())) return;
             const plain = details.slice(0, 14000).split(/\r\n?|\n/).map(line => '    ' + line).join('\n');
-            await github.rest.issues.createComment({ ...context.repo, issue_number,
+            await github.rest.issues.createComment({ ...context.repo, issue_number: number,
               body: '### Factory design review: ' + verdict + '\n\nHead: ' + head + '\nBase: ' + base +
                 '\n\n' + plain + '\n\nAdvisory only; this comment does not satisfy a merge check.',
             });

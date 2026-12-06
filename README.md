@@ -135,13 +135,17 @@ See [images](https://github.com/makeitworkcloud/images) for container source and
 
 ### Factory design review
 
-Draft PRs still run CI, but do not receive an advisory design review. Marking a
-PR ready for review starts a new CI run. After CI completes, `arc-code` can post
-an advisory review on an open, non-draft PR from this repository targeting
-`main`. Editing the PR description alone does not trigger a new review.
-The comment names the reviewed base and head; `HOLD` means the reviewer could
-not establish a `PASS` or `CHANGES_REQUIRED` verdict. This pilot does
-not approve PRs, gate merges, or run on fork PRs.
+Draft PRs still run CI but do not receive an advisory design review. Marking a
+PR ready starts fresh CI. After lint passes, the reviewer can comment on an
+open, non-draft PR from this repository targeting `main`. Editing the PR
+description alone does not start a new review.
+
+The comment identifies the reviewed head and base. `PASS` means the reviewer
+found no material design blocker; `CHANGES_REQUIRED` means it found one.
+`HOLD` means the reviewer could not reach a verdict, for example because
+evidence was missing or review execution failed. The job fails after posting a
+non-`PASS` verdict, but it is not a required check. The pilot does not approve
+PRs, gate merges, or run on forks.
 
 ## Repository Setup
 

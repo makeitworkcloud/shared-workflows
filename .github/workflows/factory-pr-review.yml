@@ -71,19 +71,26 @@ jobs:
 
   design-review:
     needs: eligibility
-    if: needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != ''
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'pull_request' ||
+        (needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != ''))
     concurrency:
-      group: factory-pr-review-${{ needs.eligibility.outputs.number }}-${{ needs.eligibility.outputs.head }}
+      group: factory-pr-review-${{ needs.eligibility.outputs.number || github.event.pull_request.number }}-${{ needs.eligibility.outputs.head || github.event.pull_request.head.sha }}
       cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: write
-    runs-on:
-      group: arc-code
-      labels: arc-code
+    runs-on: ${{ fromJSON(needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != '' && '{"group":"arc-code","labels":"arc-code"}' || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
+      - name: Fail when no eligible PR was confirmed
+        if: needs.eligibility.outputs.number == '' || needs.eligibility.outputs.head == ''
+        run: |
+          echo 'Factory review did not run: no eligible current PR was confirmed.'
+          exit 1
       - name: Review and comment
+        if: needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != ''
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           FACTORY_PR_NUMBER: ${{ needs.eligibility.outputs.number }}

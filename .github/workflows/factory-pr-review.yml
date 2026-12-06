@@ -14,12 +14,10 @@ jobs:
     if: >-
       github.repository_owner == 'makeitworkcloud' &&
       github.repository != 'makeitworkcloud/agent-knowledge' &&
-      ((github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.id == github.event.repository.id) ||
-       (github.event_name == 'workflow_run' &&
-        github.event.action == 'completed' &&
-        github.event.workflow_run.event == 'pull_request' &&
-        github.event.workflow_run.head_repository.id == github.event.repository.id))
+      github.event_name == 'workflow_run' &&
+      github.event.action == 'completed' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
     permissions:
       pull-requests: read
     runs-on: ubuntu-latest
@@ -37,27 +35,15 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const direct = context.eventName === 'pull_request';
-            let number;
-            let head;
-            let base;
-            if (direct) {
-              const pr = context.payload.pull_request;
-              number = pr.number;
-              head = pr.head.sha;
-              base = pr.base.sha;
-            } else {
-              const run = context.payload.workflow_run;
-              if (process.env.FACTORY_CALLER_REF !== `${owner}/${repo}/.github/workflows/factory-pr-review.yml@refs/heads/main` ||
-                  run.path !== process.env.FACTORY_CI_WORKFLOW_PATH || run.pull_requests.length !== 1) return;
-              number = run.pull_requests[0].number;
-              head = run.head_sha;
-            }
+            const run = context.payload.workflow_run;
+            if (process.env.FACTORY_CALLER_REF !== `${owner}/${repo}/.github/workflows/factory-pr-review.yml@refs/heads/main` ||
+                run.path !== process.env.FACTORY_CI_WORKFLOW_PATH || run.pull_requests.length !== 1) return;
+            const number = run.pull_requests[0].number;
+            const head = run.head_sha;
             if (!Number.isSafeInteger(number) || number < 1 || !head) return;
             const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (pr.state === 'open' && pr.draft === false && pr.base.ref === 'main' &&
-                pr.head.sha === head && pr.head.repo?.id === context.payload.repository.id &&
-                (!base || pr.base.sha === base)) {
+                pr.head.sha === head && pr.head.repo?.id === context.payload.repository.id) {
               core.setOutput('number', number);
               core.setOutput('head', head);
             }
@@ -74,20 +60,29 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    runs-on: ${{ fromJSON(needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != '' && '{"group":"arc-code","labels":"arc-code"}' || '"ubuntu-latest"') }}
+    runs-on: >-
+      ${{ fromJSON(
+        ((github.event_name == 'pull_request' &&
+          github.repository_owner == 'makeitworkcloud' &&
+          github.repository != 'makeitworkcloud/agent-knowledge' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.head.repo.id == github.event.repository.id &&
+          !github.event.pull_request.draft) ||
+         (needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != '')) &&
+        '{"group":"arc-code","labels":"arc-code"}' || '"ubuntu-latest"') }}
     timeout-minutes: 10
     steps:
       - name: Fail when no eligible PR was confirmed
-        if: needs.eligibility.outputs.number == '' || needs.eligibility.outputs.head == ''
+        if: runner.environment == 'github-hosted'
         run: |
           echo 'Factory review did not run: no eligible current PR was confirmed.'
           exit 1
       - name: Review and comment
-        if: needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != ''
+        if: runner.environment == 'self-hosted'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          FACTORY_PR_NUMBER: ${{ needs.eligibility.outputs.number }}
-          FACTORY_PR_HEAD: ${{ needs.eligibility.outputs.head }}
+          FACTORY_PR_NUMBER: ${{ needs.eligibility.outputs.number || github.event.pull_request.number }}
+          FACTORY_PR_HEAD: ${{ needs.eligibility.outputs.head || github.event.pull_request.head.sha }}
         with:
           script: |
             const { execFile } = require('node:child_process');

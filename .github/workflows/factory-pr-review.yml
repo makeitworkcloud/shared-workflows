@@ -177,3 +177,4 @@ jobs:
               body: '### Factory design review: ' + verdict + '\n\n' + revisions +
                 '\n\n' + plain + '\n\nAdvisory only; this comment does not satisfy a merge check.',
             });
+            if (verdict !== 'PASS') core.setFailed('Factory design review did not pass: ' + verdict);

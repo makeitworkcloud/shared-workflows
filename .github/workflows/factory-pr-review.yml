@@ -8,12 +8,38 @@ on:
 permissions: {}
 
 jobs:
-  design-review:
+  eligibility:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.path == '.github/workflows/_ci.yml' &&
       github.event.workflow_run.head_repository.id == github.event.repository.id &&
       github.event.workflow_run.pull_requests[0].number > 0
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check current PR readiness
+        id: check
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            if (run.pull_requests.length !== 1) return;
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: run.pull_requests[0].number,
+            });
+            if (pr.state === 'open' && pr.draft === false && pr.base.ref === 'main' &&
+                pr.head.sha === run.head_sha && pr.head.repo?.id === context.payload.repository.id) {
+              core.setOutput('ready', 'true');
+            }
+
+  design-review:
+    needs: eligibility
+    if: needs.eligibility.outputs.ready == 'true'
     concurrency:
       group: factory-pr-review-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: true

@@ -133,6 +133,21 @@ the workflows' Node 24 actions.
 
 See [images](https://github.com/makeitworkcloud/images) for container source and included tools.
 
+### Factory design review
+
+Draft PRs still run CI but do not receive an advisory design review. Marking a
+PR ready starts fresh CI. After lint passes, the reviewer can comment on an
+open, non-draft PR from this repository targeting `main`. Editing the PR
+description alone does not start a new review.
+
+The comment identifies the reviewed head and base. `PASS` means the reviewer
+found no material design blocker; `CHANGES_REQUIRED` means it found one.
+`HOLD` means the reviewer could not reach a verdict, for example because
+evidence was missing or review execution failed. The job fails after posting a
+non-`PASS` verdict. Whether job failure blocks a merge depends on branch
+protection, not on the advisory comment. The reviewer does not approve PRs or
+run on forks.
+
 ## Repository Setup
 
 1. Grant `id-token: write` in the caller workflow so GitHub OIDC can authenticate the cloud provider.

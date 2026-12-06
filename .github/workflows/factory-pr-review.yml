@@ -107,15 +107,21 @@ jobs:
               ]);
               const files = comparison.files;
               mergeBase = comparison.merge_base_commit?.sha;
-              const complete = file => typeof file.patch === 'string' &&
+              const touchesReadme = file => file.filename === 'README.md' || file.previous_filename === 'README.md';
+              const complete = file => (
+                file.status === 'renamed' && touchesReadme(file) &&
+                file.additions === 0 && file.deletions === 0 && file.patch == null
+              ) || (
+                typeof file.patch === 'string' &&
                 file.patch.split('\n').filter(line => line.startsWith('+')).length === file.additions &&
-                file.patch.split('\n').filter(line => line.startsWith('-')).length === file.deletions;
+                file.patch.split('\n').filter(line => line.startsWith('-')).length === file.deletions
+              );
               if (comparison.base_commit?.sha !== base || !mergeBase || !snapshot.body?.trim() ||
                   !files?.length || files.length >= 300 ||
                   files.length !== (await current()).changed_files || !files.every(complete)) {
                 throw Error('Incomplete review evidence');
               }
-              const baseWorkflows = files.some(file => file.filename === 'README.md' || file.previous_filename === 'README.md')
+              const baseWorkflows = files.some(touchesReadme)
                 ? await Promise.all(['.github/workflows/_ci.yml', '.github/workflows/factory-pr-review.yml']
                   .map(async path => ({ path, content: await readFile(context.repo, path, base) })))
                 : [];

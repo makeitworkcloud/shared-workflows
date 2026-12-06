@@ -1,47 +1,79 @@
 name: Factory PR review
 
 on:
-  workflow_run:
-    workflows: [ci]
-    types: [completed]
+  workflow_call:
+    inputs:
+      ci_workflow_path:
+        description: Repository-relative path of the caller's PR CI workflow.
+        required: true
+        type: string
 
 permissions: {}
 
 jobs:
   eligibility:
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.path == '.github/workflows/_ci.yml' &&
-      github.event.workflow_run.head_repository.id == github.event.repository.id &&
-      github.event.workflow_run.pull_requests[0].number > 0
+      github.repository_owner == 'makeitworkcloud' &&
+      ((github.event_name == 'pull_request' &&
+        github.repository == 'makeitworkcloud/shared-workflows' &&
+        github.event.pull_request.head.repo.id == github.event.repository.id) ||
+       (github.event_name == 'workflow_run' &&
+        github.event.action == 'completed' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.head_repository.id == github.event.repository.id))
     permissions:
       pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
-      ready: ${{ steps.check.outputs.ready }}
+      number: ${{ steps.check.outputs.number }}
+      head: ${{ steps.check.outputs.head }}
     steps:
       - name: Check current PR readiness
         id: check
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FACTORY_CALLER_REF: ${{ github.workflow_ref }}
+          FACTORY_CI_WORKFLOW_PATH: ${{ inputs.ci_workflow_path }}
         with:
           script: |
-            const run = context.payload.workflow_run;
-            if (run.pull_requests.length !== 1) return;
-            const { data: pr } = await github.rest.pulls.get({
-              ...context.repo,
-              pull_number: run.pull_requests[0].number,
-            });
+            const { owner, repo } = context.repo;
+            const ciPath = process.env.FACTORY_CI_WORKFLOW_PATH;
+            const caller = process.env.FACTORY_CALLER_REF;
+            const prefix = owner + '/' + repo + '/.github/workflows/';
+            const direct = context.eventName === 'pull_request';
+            let number;
+            let head;
+            let base;
+            if (direct) {
+              const pr = context.payload.pull_request;
+              if (ciPath !== '.github/workflows/_ci.yml' ||
+                  !caller?.startsWith(prefix + '_ci.yml@') ||
+                  !['opened', 'synchronize', 'reopened', 'ready_for_review'].includes(context.payload.action)) return;
+              number = pr.number;
+              head = pr.head.sha;
+              base = pr.base.sha;
+            } else {
+              const run = context.payload.workflow_run;
+              if (caller !== prefix + 'factory-pr-review.yml@refs/heads/main' ||
+                  run.path !== ciPath || run.pull_requests.length !== 1) return;
+              number = run.pull_requests[0].number;
+              head = run.head_sha;
+            }
+            if (!Number.isSafeInteger(number) || number < 1 || !head) return;
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             if (pr.state === 'open' && pr.draft === false && pr.base.ref === 'main' &&
-                pr.head.sha === run.head_sha && pr.head.repo?.id === context.payload.repository.id) {
-              core.setOutput('ready', 'true');
+                pr.head.sha === head && pr.head.repo?.id === context.payload.repository.id &&
+                (!base || pr.base.sha === base)) {
+              core.setOutput('number', number);
+              core.setOutput('head', head);
             }
 
   design-review:
     needs: eligibility
-    if: needs.eligibility.outputs.ready == 'true'
+    if: needs.eligibility.outputs.number != '' && needs.eligibility.outputs.head != ''
     concurrency:
-      group: factory-pr-review-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
+      group: factory-pr-review-${{ needs.eligibility.outputs.number }}-${{ needs.eligibility.outputs.head }}
       cancel-in-progress: true
     permissions:
       contents: read
@@ -53,21 +85,29 @@ jobs:
     steps:
       - name: Review and comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FACTORY_PR_NUMBER: ${{ needs.eligibility.outputs.number }}
+          FACTORY_PR_HEAD: ${{ needs.eligibility.outputs.head }}
+          FACTORY_CI_WORKFLOW_PATH: ${{ inputs.ci_workflow_path }}
         with:
           script: |
             const { execFile } = require('node:child_process');
-            const run = context.payload.workflow_run;
-            if (run.pull_requests.length !== 1) return;
-            const number = run.pull_requests[0].number;
+            const number = Number(process.env.FACTORY_PR_NUMBER);
+            const head = process.env.FACTORY_PR_HEAD;
+            const direct = context.eventName === 'pull_request';
+            const expectedBase = direct ? context.payload.pull_request.base.sha : undefined;
             const target = { ...context.repo, pull_number: number };
             const current = async () => (await github.rest.pulls.get(target)).data;
             const snapshot = await current();
-            const head = run.head_sha;
             const eligible = pr => pr.state === 'open' && !pr.draft && pr.base.ref === 'main' &&
-              pr.head.sha === head && pr.head.repo?.id === context.payload.repository.id;
-            if (!eligible(snapshot)) return;
+              pr.head.sha === head && pr.head.repo?.id === context.payload.repository.id &&
+              (!expectedBase || pr.base.sha === expectedBase);
+            function stale() {
+              if (direct) core.setFailed('PR changed before factory review completed.');
+            }
+            if (!eligible(snapshot)) return stale();
 
-            const base = context.sha;
+            const base = snapshot.base.sha;
             const rubricRevision = 'e0b7922d48aa1f2953550855923cbfe6bf654cbd';
             const unchanged = pr => eligible(pr) && pr.base.sha === snapshot.base.sha &&
               pr.title === snapshot.title && (pr.body ?? '') === (snapshot.body ?? '');
@@ -122,7 +162,7 @@ jobs:
                 throw Error('Incomplete review evidence');
               }
               const baseWorkflows = files.some(touchesReadme)
-                ? await Promise.all(['.github/workflows/_ci.yml', '.github/workflows/factory-pr-review.yml']
+                ? await Promise.all([process.env.FACTORY_CI_WORKFLOW_PATH, '.github/workflows/factory-pr-review.yml']
                   .map(async path => ({ path, content: await readFile(context.repo, path, base) })))
                 : [];
               const evidence = JSON.stringify({
@@ -155,7 +195,7 @@ jobs:
               core.warning(details);
             }
 
-            if (!unchanged(await current())) return;
+            if (!unchanged(await current())) return stale();
             const plain = details.slice(0, 14000).split(/\r\n?|\n/).map(line => '    ' + line).join('\n');
             const revisions = 'Head: ' + head + '\nTarget snapshot: ' + base +
               (mergeBase ? '\nDiff base: ' + mergeBase : '');
@@ -163,3 +203,4 @@ jobs:
               body: '### Factory design review: ' + verdict + '\n\n' + revisions +
                 '\n\n' + plain + '\n\nAdvisory only; this comment does not satisfy a merge check.',
             });
+            if (verdict !== 'PASS') core.setFailed('Factory design review did not pass: ' + verdict);

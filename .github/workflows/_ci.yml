@@ -132,3 +132,16 @@ jobs:
       - name: Mark validation failed
         if: always() && steps.validation.outcome == 'failure'
         run: exit 1
+
+  factory-review:
+    needs: lint
+    if: >-
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.id == github.event.repository.id
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: makeitworkcloud/shared-workflows/.github/workflows/factory-pr-review.yml@main
+    with:
+      ci_workflow_path: .github/workflows/_ci.yml

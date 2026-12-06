@@ -1,19 +1,22 @@
 name: Factory PR review
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review, edited]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
 
 permissions: {}
 
-concurrency:
-  group: factory-pr-review-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   design-review:
-    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/_ci.yml' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id &&
+      github.event.workflow_run.pull_requests[0].number > 0
+    concurrency:
+      group: factory-pr-review-${{ github.event.workflow_run.pull_requests[0].number }}-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: write
@@ -27,17 +30,21 @@ jobs:
         with:
           script: |
             const { execFile } = require('node:child_process');
-            const event = context.payload.pull_request;
-            const target = { ...context.repo, pull_number: event.number };
-            const base = event.base.sha;
-            const head = event.head.sha;
-            const rubricRevision = 'e0b7922d48aa1f2953550855923cbfe6bf654cbd';
-            const unchanged = pr => pr.state === 'open' && !pr.draft && pr.base.ref === event.base.ref &&
-              pr.base.sha === base && pr.head.sha === head && pr.title === event.title &&
-              (pr.body ?? '') === (event.body ?? '') &&
-              pr.head.repo?.full_name === context.payload.repository.full_name;
+            const run = context.payload.workflow_run;
+            if (run.pull_requests.length !== 1) return;
+            const number = run.pull_requests[0].number;
+            const target = { ...context.repo, pull_number: number };
             const current = async () => (await github.rest.pulls.get(target)).data;
-            if (!unchanged(await current())) return;
+            const snapshot = await current();
+            const head = run.head_sha;
+            const eligible = pr => pr.state === 'open' && !pr.draft && pr.base.ref === 'main' &&
+              pr.head.sha === head && pr.head.repo?.id === context.payload.repository.id;
+            if (!eligible(snapshot)) return;
+
+            const base = snapshot.base.sha;
+            const rubricRevision = 'e0b7922d48aa1f2953550855923cbfe6bf654cbd';
+            const unchanged = pr => eligible(pr) && pr.base.sha === base &&
+              pr.title === snapshot.title && (pr.body ?? '') === (snapshot.body ?? '');
 
             async function readFile(repo, path, ref) {
               const { data } = await github.rest.repos.getContent({ ...repo, path, ref });
@@ -75,13 +82,13 @@ jobs:
               const complete = file => typeof file.patch === 'string' &&
                 file.patch.split('\n').filter(line => line.startsWith('+')).length === file.additions &&
                 file.patch.split('\n').filter(line => line.startsWith('-')).length === file.deletions;
-              if (!event.body?.trim() || !files?.length || files.length >= 300 ||
+              if (!snapshot.body?.trim() || !files?.length || files.length >= 300 ||
                   files.length !== (await current()).changed_files || !files.every(complete)) {
                 throw Error('Incomplete review evidence');
               }
               const evidence = JSON.stringify({
-                repository: event.base.repo.full_name, number: event.number, base, head,
-                requirements: { title: event.title, body: event.body }, conventions, rubricRevision, rubric,
+                repository: snapshot.base.repo.full_name, number, base, head,
+                requirements: { title: snapshot.title, body: snapshot.body }, conventions, rubricRevision, rubric,
                 diff: files.map(({ filename, previous_filename, status, patch }) =>
                   ({ filename, previous_filename, status, patch })),
               });
@@ -110,7 +117,7 @@ jobs:
 
             if (!unchanged(await current())) return;
             const plain = details.slice(0, 14000).split(/\r\n?|\n/).map(line => '    ' + line).join('\n');
-            await github.rest.issues.createComment({ ...context.repo, issue_number: event.number,
+            await github.rest.issues.createComment({ ...context.repo, issue_number,
               body: '### Factory design review: ' + verdict + '\n\nHead: ' + head + '\nBase: ' + base +
                 '\n\n' + plain + '\n\nAdvisory only; this comment does not satisfy a merge check.',
             });

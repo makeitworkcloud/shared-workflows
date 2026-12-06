@@ -144,8 +144,9 @@ The comment identifies the reviewed head and base. `PASS` means the reviewer
 found no material design blocker; `CHANGES_REQUIRED` means it found one.
 `HOLD` means the reviewer could not reach a verdict, for example because
 evidence was missing or review execution failed. The job fails after posting a
-non-`PASS` verdict, but it is not a required check. The pilot does not approve
-PRs, gate merges, or run on forks.
+non-`PASS` verdict. Whether job failure blocks a merge depends on branch
+protection, not on the advisory comment. The reviewer does not approve PRs or
+run on forks.
 
 ## Repository Setup
 

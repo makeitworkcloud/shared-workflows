@@ -13,7 +13,6 @@ jobs:
   eligibility:
     if: >-
       github.repository_owner == 'makeitworkcloud' &&
-      github.repository != 'makeitworkcloud/agent-knowledge' &&
       github.event_name == 'workflow_run' &&
       github.event.action == 'completed' &&
       github.event.workflow_run.event == 'pull_request' &&
@@ -64,7 +63,6 @@ jobs:
       ${{ fromJSON(
         ((github.event_name == 'pull_request' &&
           github.repository_owner == 'makeitworkcloud' &&
-          github.repository != 'makeitworkcloud/agent-knowledge' &&
           github.event.pull_request.base.ref == 'main' &&
           github.event.pull_request.head.repo.id == github.event.repository.id &&
           !github.event.pull_request.draft) ||

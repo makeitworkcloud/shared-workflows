@@ -135,8 +135,10 @@ See [images](https://github.com/makeitworkcloud/images) for container source and
 
 ### Factory design review
 
-Non-draft PRs from this repository targeting `main` receive an advisory design
-review comment from `arc-code`. The comment names the reviewed base and head;
+After PR CI completes, `arc-code` can post an advisory design review on an open,
+non-draft PR from this repository targeting `main`. Editing the PR description
+or marking a draft ready does not trigger review by itself. The comment names
+the reviewed base and head;
 `HOLD` means the reviewer could not produce a valid verdict. This pilot does
 not approve PRs, gate merges, or run on fork PRs.
 
